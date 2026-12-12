@@ -1,0 +1,154 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # PaGetto 1.6.0 is a self-hosted package
+    # server for 16 ecosystems (NuGet with
+    # symbols, npm, Maven, PyPI, Cargo, Go,
+    # RubyGems, Composer, pub, Hex, CocoaPods,
+    # Swift, CRAN, Ivy, VSIX and VS Code
+    # extensions), each in its own feed with
+    # per-feed permissions and optional
+    # read-through mirrors. It started as a
+    # fork of BaGetter, a NuGet-only server,
+    # and is a separate product with its own
+    # name, organisation, release line and
+    # multi-format feeds; this is disclosed
+    # here and in all 26 languages, not
+    # hidden. Packaged unmodified from the
+    # upstream author's official Docker Hub
+    # image letreset/pagetto:1.6.0, version-
+    # pinned for amd64 and arm64 (verified
+    # from the Docker Hub API), not latest.
+    # One container with the embedded SQLite
+    # database and file storage; no external
+    # database is needed. Licence: MIT
+    # (upstream LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); PaGetto is a
+    # project of its contributors and their
+    # names are not used to endorse this
+    # package.
+    image: letreset/pagetto:1.6.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the whole app data folder is
+    # /data inside the container (db/pagetto.db,
+    # packages/, symbols/ and the Data
+    # Protection key ring in dataprotection/).
+    # Privacy: deleting the app data folder
+    # deletes the accounts, feeds, packages,
+    # symbols, tokens and keys together, so
+    # protect backups of this folder: whoever
+    # can read it can restore the server with
+    # its accounts and packages.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__:/data
+    # Web UI and package feeds:
+    # http://<NAS>:18967/ (8080 inside the
+    # container; only this one port is
+    # published). The default NuGet feed is
+    # http://<NAS>:18967/v3/index.json and
+    # other formats are created as feeds in
+    # the UI under /feeds/{slug}/.
+    # Authentication, verified live: local
+    # accounts, no public registration. On
+    # first start PaGetto creates the
+    # administrator admin with the password
+    # admin and forces a password change at
+    # the first sign-in: every other page
+    # redirects to Change password and the
+    # default password is rejected by package
+    # clients, so no fixed default credential
+    # remains once you have signed in. Open
+    # the UI immediately after installing and
+    # change it before anyone else can reach
+    # the port, because until then anyone on
+    # the LAN could sign in first and claim
+    # the administrator account. Reads,
+    # search and pushes need an account or a
+    # personal access token created in the
+    # UI (verified: unauthenticated search
+    # and push answer 401). Keep the port on
+    # your trusted LAN only and never forward
+    # it to the internet: the connection is
+    # unencrypted HTTP, so logins and tokens
+    # cross the LAN in clear text.
+    ports:
+      - "18967:8080"
+    # No secret is written in this file.
+    # ASPNETCORE_ENVIRONMENT=Development is
+    # deliberate and disclosed: in Production
+    # PaGetto marks its session cookie Secure,
+    # which browsers refuse over plain HTTP
+    # on a LAN address, so sign-in could not
+    # stick at the TOS http://<NAS>:18967/
+    # address (verified live: Production
+    # login redirects back to the login page,
+    # Development login and the forced
+    # password change complete). Development
+    # also shows technical details on error
+    # pages, which is another reason to keep
+    # this port LAN-only; the debug logging
+    # it would enable is turned back down to
+    # Warning below. Third-party API
+    # disclosure: no feed mirror is configured
+    # by default (verified: the mirror table
+    # is empty) and the daily GitHub release
+    # check and the OSV vulnerability scan,
+    # which would send your package names and
+    # versions to api.osv.dev, are disabled
+    # below, so by default the server makes
+    # no outbound connections and sends no
+    # telemetry or analytics. If you add a
+    # read-through mirror to a feed, PaGetto
+    # contacts that upstream registry (for
+    # example nuget.org, registry.npmjs.org
+    # or Maven Central) with the package
+    # names and versions clients request and
+    # any upstream credentials you enter, and
+    # downloads the OpenSSF malicious-package
+    # data from the OSV export on Google
+    # storage to check mirrored downloads
+    # locally. Feed webhooks, if you set one,
+    # POST package events to your URL. Email,
+    # single sign-on and OpenTelemetry export
+    # are not configured in this package.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/data
+      - Authentication__Mode=Local
+      - ASPNETCORE_ENVIRONMENT=Development
+      - Logging__LogLevel__Default=Warning
+      - UpdateCheck__Enabled=false
+      - VulnerabilityScanning__Enabled=false
+    # Runs as the unprivileged upstream app
+    # user (uid/gid 1654, APP_UID in the
+    # image) from the start; no root phase.
+    # The application files are world-readable
+    # and every write (SQLite database,
+    # packages, symbols, Data Protection keys)
+    # is inside the /data mount above, so no
+    # root operation is needed. No privileged
+    # mode, host networking, devices or docker
+    # socket are needed.
+    user: "1654:1654"
+    # Healthcheck: BusyBox wget is in the
+    # image; it checks the upstream /health
+    # endpoint on loopback, which answers 200
+    # with the SQLite status and needs no
+    # authentication (verified live from the
+    # host; the container-internal exec could
+    # not be run in the build VM). Proxy
+    # variables are unset first so the probe
+    # always goes directly to loopback.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18967
+    protocol: http
